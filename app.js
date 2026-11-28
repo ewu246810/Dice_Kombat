@@ -35,6 +35,8 @@ for (const item of starterGear) {
 let weapon = inventory.find(item => item.id === loadout.weapon) || starterGear[0];
 let run = { active: false, wave: 1, enemyHp: 52, enemyMaxHp: 52, hp: 100, coins: 0, cleared: 0 };
 let toastTimer;
+let currentGameMode = null;
+let pendingGameMode = null;
 
 function save() {
   localStorage.setItem('dice-kombat-save', JSON.stringify({ diceCoins, dieLevel, bestWave, inventory, loadout }));
@@ -50,12 +52,143 @@ function updateCoins() {
   document.getElementById('shop-coins').textContent = diceCoins.toLocaleString();
   save();
 }
+function setGameMessage(message) {
+  document.getElementById('game3d-message').textContent = message;
+}
+function gameLoadout() {
+  return {
+    weapon,
+    headgear: equippedItem('headgear'),
+    armor: equippedItem('armor'),
+    charm: equippedItem('charm'),
+  };
+}
+function launchGame3D(mode, reset = false) {
+  currentGameMode = mode;
+  if (mode === 'endless' && (reset || !run.active)) resetRun();
+  const overlay = document.getElementById('game3d-overlay');
+  overlay.classList.remove('hidden');
+  document.body.classList.add('game3d-open');
+  document.getElementById('game3d-title').textContent = mode === 'endless' ? 'ENDLESS SURVIVAL' : 'ASHEN PEAKS';
+  document.getElementById('game3d-kicker').textContent = mode === 'endless' ? 'SURVIVE THE NEVERENDING GAUNTLET' : 'CHAPTER 03 · ASHEN PASS';
+  document.getElementById('game3d-weapon-icon').textContent = weapon.icon;
+  document.getElementById('game3d-weapon-name').textContent = weapon.name;
+  document.getElementById('game3d-restart').classList.add('hidden');
+  document.getElementById('game3d-restart').textContent = mode === 'endless' ? 'START A NEW RUN' : 'TRY AGAIN';
+  document.getElementById('game3d-wave').classList.toggle('hidden', mode !== 'endless');
+  setGameMessage('Loading the frontier…');
+  const start = () => {
+    if (!window.DiceKombat3D || currentGameMode !== mode) return;
+    const headgear = equippedItem('headgear');
+    const armor = equippedItem('armor');
+    const options = {
+      mode,
+      wave: mode === 'endless' ? run.wave : 1,
+      playerHp: mode === 'endless' ? run.hp : 100,
+      coins: mode === 'endless' ? run.coins : 0,
+      cleared: mode === 'endless' ? run.cleared : 0,
+      enemyHp: mode === 'endless' ? run.enemyHp : undefined,
+      enemyMaxHp: mode === 'endless' ? run.enemyMaxHp : undefined,
+      attack: 16 + weapon.attack + dieLevel * 3,
+      defense: headgear.stat + armor.stat,
+      loadout: gameLoadout(),
+    };
+    window.DiceKombat3D.start(options);
+    window.setTimeout(() => window.DiceKombat3D?.resize?.(), 40);
+  };
+  if (window.DiceKombat3D) start();
+  else {
+    pendingGameMode = { mode, start };
+    window.setTimeout(() => {
+      if (currentGameMode === mode && !window.DiceKombat3D) {
+        setGameMessage('The 3D scene did not load. Check your internet connection and refresh the page.');
+      }
+    }, 10000);
+  }
+}
+function closeGame3D() {
+  window.DiceKombat3D?.stop();
+  document.getElementById('game3d-overlay').classList.add('hidden');
+  document.body.classList.remove('game3d-open');
+  currentGameMode = null;
+}
+window.addEventListener('dice3d:ready', () => {
+  if (pendingGameMode) {
+    const pending = pendingGameMode;
+    pendingGameMode = null;
+    if (currentGameMode === pending.mode) pending.start();
+  }
+});
+window.addEventListener('dice3d:error', event => setGameMessage(event.detail?.message || 'The 3D arena could not start.'));
+window.addEventListener('dice3d:state', event => {
+  const state = event.detail;
+  document.getElementById('game3d-player-hp').textContent = `${state.hp} / ${state.maxHp}`;
+  document.getElementById('game3d-player-bar').style.width = `${state.hp / state.maxHp * 100}%`;
+  document.getElementById('game3d-enemy-name').textContent = state.enemyName;
+  document.getElementById('game3d-enemy-hp').textContent = `${state.enemyHp} / ${state.enemyMaxHp}`;
+  document.getElementById('game3d-enemy-bar').style.width = `${state.enemyHp / state.enemyMaxHp * 100}%`;
+  document.querySelector('#game3d-wave b').textContent = state.wave;
+  if (state.mode === 'endless') {
+    Object.assign(run, { active: true, hp: state.hp, wave: state.wave, enemyHp: state.enemyHp, enemyMaxHp: state.enemyMaxHp, coins: state.coins, cleared: state.cleared });
+    renderRun();
+  }
+});
+window.addEventListener('dice3d:message', event => setGameMessage(event.detail?.text || ''));
+window.addEventListener('dice3d:wave', event => {
+  const state = event.detail;
+  Object.assign(run, { wave: state.wave, cleared: state.cleared, coins: state.coins });
+  renderRun();
+  setGameMessage(`Wave cleared! +${state.reward} Dice Coins banked. Wave ${state.wave} is coming!`);
+});
+window.addEventListener('dice3d:victory', event => {
+  const reward = 40 + Math.floor(Math.random() * 21);
+  awardCoins(reward, `Adventure victory! +${reward} Dice Coins`);
+  setGameMessage(`${event.detail?.enemy || 'Enemy'} defeated! You earned ${reward} Dice Coins.`);
+  const restart = document.getElementById('game3d-restart');
+  restart.textContent = 'PLAY AGAIN';
+  restart.classList.remove('hidden');
+});
+window.addEventListener('dice3d:defeated', event => {
+  if (event.detail.mode === 'endless') {
+    run.hp = 0;
+    run.coins = event.detail.coins;
+    run.cleared = event.detail.cleared;
+    if (run.coins) awardCoins(run.coins, `Run over! You banked ${run.coins} Dice Coins.`);
+    endRun();
+    setGameMessage(`Run over. You survived ${run.cleared} wave${run.cleared === 1 ? '' : 's'} and banked ${run.coins} Coins.`);
+  } else {
+    setGameMessage('The Rover has fallen. Regroup and try the encounter again.');
+  }
+  const restart = document.getElementById('game3d-restart');
+  restart.textContent = event.detail.mode === 'endless' ? 'START A NEW RUN' : 'TRY AGAIN';
+  restart.classList.remove('hidden');
+});
+document.getElementById('game3d-exit').addEventListener('click', closeGame3D);
+document.getElementById('game3d-touch-attack').addEventListener('click', () => window.DiceKombat3D?.attack());
+document.getElementById('game3d-restart').addEventListener('click', () => {
+  if (currentGameMode === 'endless') resetRun();
+  launchGame3D(currentGameMode || 'adventure');
+});
+document.querySelectorAll('[data-game-key]').forEach(button => {
+  const key = button.dataset.gameKey;
+  button.addEventListener('pointerdown', event => {
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    window.DiceKombat3D?.move(key, true);
+  });
+  const release = () => window.DiceKombat3D?.move(key, false);
+  button.addEventListener('pointerup', release);
+  button.addEventListener('pointercancel', release);
+  button.addEventListener('lostpointercapture', release);
+});
 function goTo(page) {
   if (!pages.some(p => p.dataset.page === page)) page = 'arena';
   pages.forEach(p => p.classList.toggle('active', p.dataset.page === page));
   navItems.forEach(item => item.classList.toggle('active', item.dataset.tab === page));
   if (page === 'endless' && !run.active) resetRun();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (page === 'adventure') launchGame3D('adventure', true);
+  if (page === 'endless') launchGame3D('endless');
 }
 navItems.forEach(item => item.addEventListener('click', () => goTo(item.dataset.tab)));
 document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => goTo(button.dataset.go)));
@@ -72,19 +205,33 @@ const rarityInfo = {
   rare: { label: 'RARE', multiplier: 1.8, color: 'rare' },
   epic: { label: 'EPIC', multiplier: 2.8, color: 'epic' },
   legendary: { label: 'LEGENDARY', multiplier: 4.5, color: 'legendary' },
+  mythical: { label: 'MYTHICAL', multiplier: 6.5, color: 'mythical' },
+  celestial: { label: 'CELESTIAL', multiplier: 7.8, color: 'celestial' },
+  divine: { label: 'DIVINE', multiplier: 9, color: 'divine' },
+  transcendent: { label: 'TRANSCENDENT', multiplier: 13, color: 'transcendent' },
+  primordial: { label: 'PRIMORDIAL', multiplier: 17, color: 'primordial' },
 };
 function getOdds(level = dieLevel) {
-  const rare = Math.min(42, 28 + (level - 1) * 1.5);
-  const epic = Math.min(33, 13 + (level - 1) * 1.1);
-  const legendary = Math.min(25, 4 + (level - 1) * .65);
-  return { common: 100 - rare - epic - legendary, rare, epic, legendary };
+  const odds = {
+    rare: Math.min(36, 28 + (level - 1) * .8),
+    epic: Math.min(24, 13 + (level - 1) * .35),
+    legendary: Math.min(16, 4 + (level - 1) * .2),
+    mythical: Math.min(10, .4 + Math.max(0, level - 1) * .12),
+    celestial: Math.min(2, .005 + Math.max(0, level - 8) * .035),
+    divine: Math.min(6, .05 + Math.max(0, level - 5) * .08),
+    transcendent: Math.min(3, .01 + Math.max(0, level - 10) * .04),
+    primordial: Math.min(1, .001 + Math.max(0, level - 15) * .015),
+  };
+  odds.common = Math.max(0, 100 - Object.values(odds).reduce((sum, chance) => sum + chance, 0));
+  return odds;
 }
 function rollRarity() {
   const odds = getOdds();
-  const roll = Math.random() * 100;
-  if (roll < odds.legendary) return rarityInfo.legendary;
-  if (roll < odds.legendary + odds.epic) return rarityInfo.epic;
-  if (roll < odds.legendary + odds.epic + odds.rare) return rarityInfo.rare;
+  let roll = Math.random() * 100;
+  for (const key of ['primordial', 'transcendent', 'divine', 'celestial', 'mythical', 'legendary', 'epic', 'rare', 'common']) {
+    roll -= odds[key];
+    if (roll < 0) return rarityInfo[key];
+  }
   return rarityInfo.common;
 }
 function makeItem() {
@@ -158,16 +305,18 @@ function renderCollection() {
 
 function renderOdds() {
   const odds = getOdds();
-  const shownOdds = {
-    rare: Math.round(odds.rare),
-    epic: Math.round(odds.epic),
-    legendary: Math.round(odds.legendary),
-  };
-  shownOdds.common = 100 - shownOdds.rare - shownOdds.epic - shownOdds.legendary;
-  for (const key of ['common','rare','epic','legendary']) {
-    document.getElementById(`${key}-odds`).textContent = `${shownOdds[key]}%`;
-    document.getElementById(`${key}-bar`).style.width = `${shownOdds[key]}%`;
-    document.getElementById(`roll-${key}-odds`).textContent = `${shownOdds[key]}%`;
+  const rarityKeys = Object.keys(rarityInfo);
+  const precision = value => value < 0.1 ? 3 : 2;
+  const shownOdds = Object.fromEntries(rarityKeys.filter(key => key !== 'common').map(key => [key, Number(odds[key].toFixed(precision(odds[key])))]));
+  shownOdds.common = Math.round((100 - rarityKeys.filter(key => key !== 'common').reduce((sum, key) => sum + shownOdds[key], 0)) * 1000) / 1000;
+  for (const key of rarityKeys) {
+    const label = `${shownOdds[key]}%`;
+    const oddsLabel = document.getElementById(`${key}-odds`);
+    const oddsBar = document.getElementById(`${key}-bar`);
+    const rewardOdds = document.getElementById(`roll-${key}-odds`);
+    if (oddsLabel) oddsLabel.textContent = label;
+    if (oddsBar) oddsBar.style.width = `${shownOdds[key]}%`;
+    if (rewardOdds) rewardOdds.textContent = label;
   }
   document.getElementById('die-level').textContent = dieLevel;
   document.getElementById('upgrade-level').textContent = dieLevel;
@@ -233,26 +382,7 @@ function awardCoins(amount, message) {
   renderOdds();
   showToast(message || `+${amount} Dice Coins`);
 }
-document.getElementById('battle-button').addEventListener('click', event => {
-  const button = event.currentTarget;
-  const result = document.getElementById('battle-result');
-  button.disabled = true;
-  button.textContent = '⚔ FIGHTING…';
-  result.classList.add('hidden');
-  setTimeout(() => {
-    const win = Math.random() < .8 || weapon.attack >= 35;
-    result.classList.remove('hidden');
-    if (win) {
-      const reward = 40 + Math.floor(Math.random() * 21);
-      result.innerHTML = `🏆 <b>Victory!</b> The Ashen Warg is defeated. You earned <b>◈ ${reward} Dice Coins</b> and 250 XP.`;
-      awardCoins(reward, `Victory! +${reward} Dice Coins`);
-    } else {
-      result.innerHTML = `💥 <b>Defeat!</b> The Warg got away. Upgrade your die or roll for stronger gear, then try again.`;
-    }
-    button.disabled = false;
-    button.textContent = '⚔ FIGHT ASHEN WARG';
-  }, 850);
-});
+document.getElementById('battle-button').addEventListener('click', () => launchGame3D('adventure', true));
 document.getElementById('quest-claim').addEventListener('click', event => {
   if (rollCount < 3) return;
   awardCoins(100, 'Daily quest complete! +100 Dice Coins');
@@ -304,35 +434,13 @@ function endRun() {
   showToast(`Run over! You survived ${run.cleared} waves.`);
 }
 document.getElementById('endless-fight').addEventListener('click', event => {
-  const button = event.currentTarget;
-  if (!run.active) return;
-  button.disabled = true;
-  button.textContent = '⚔ CLASHING…';
-  setTimeout(() => {
-    const playerHit = 16 + weapon.attack + dieLevel * 3 + Math.floor(Math.random() * 12);
-    run.enemyHp = Math.max(0, run.enemyHp - playerHit);
-    if (run.enemyHp <= 0) {
-      const reward = 20 + run.wave * 5;
-      run.coins += reward;
-      run.cleared++;
-      run.wave++;
-      run.enemyMaxHp = 52 + dieLevel * 4 + (run.wave - 1) * 18;
-      run.enemyHp = run.enemyMaxHp;
-      document.getElementById('endless-log').innerHTML = `💥 You dealt ${playerHit} damage and defeated the enemy! <b>+${reward} Dice Coins</b>. Wave ${run.wave} approaches…`;
-    } else {
-      const enemyHit = Math.max(3, 8 + run.wave * 3 - Math.floor(dieLevel / 2));
-      run.hp = Math.max(0, run.hp - enemyHit);
-      document.getElementById('endless-log').innerHTML = `⚔ You dealt ${playerHit} damage. The ${enemyNames[(run.wave - 1) % enemyNames.length]} hit back for ${enemyHit}.`;
-    }
-    renderRun();
-    button.disabled = false;
-    if (run.hp <= 0) {
-      if (run.coins) awardCoins(run.coins, `You banked ${run.coins} Dice Coins!`);
-      endRun();
-    }
-  }, 420);
+  if (!run.active) resetRun();
+  launchGame3D('endless');
 });
-document.getElementById('restart-endless').addEventListener('click', resetRun);
+document.getElementById('restart-endless').addEventListener('click', () => {
+  resetRun();
+  launchGame3D('endless');
+});
 
 document.querySelector('.avatar').addEventListener('click', () => showToast(`THE ROVER · LEVEL 08 · DICE LEVEL ${dieLevel}`));
 updateCoins();
