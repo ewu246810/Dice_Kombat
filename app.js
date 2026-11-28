@@ -6,37 +6,38 @@ let diceCoins = Number.isFinite(saved.diceCoins) ? saved.diceCoins : 250;
 let dieLevel = Number.isFinite(saved.dieLevel) ? saved.dieLevel : 1;
 let bestWave = Number.isFinite(saved.bestWave) ? saved.bestWave : 0;
 let rollCount = 1;
-const starterGear = [
-  { id: 'starter-iron-edge', name: 'Iron Edge', icon: '🗡️', rarity: 'COMMON', type: 'weapon', slot: 'weapon', stat: 12, attack: 12, statLabel: '+12 ATK', color: 'common' },
-  { id: 'starter-hood', name: 'Trailblazer Hood', icon: '🪖', rarity: 'COMMON', type: 'armor', slot: 'headgear', stat: 8, statLabel: '+8 DEF', color: 'common' },
-  { id: 'starter-vest', name: 'Ironbound Vest', icon: '🦺', rarity: 'RARE', type: 'armor', slot: 'armor', stat: 18, statLabel: '+18 DEF', color: 'rare' },
-  { id: 'starter-lucky-coin', name: 'Lucky Coin', icon: '💍', rarity: 'COMMON', type: 'charm', slot: 'charm', stat: 5, statLabel: '+5 LUCK', color: 'common' },
-];
-let inventory = (Array.isArray(saved.inventory) ? saved.inventory : []).map((item, index) => ({
+const oldStarterIds = new Set(['starter-iron-edge', 'starter-hood', 'starter-vest', 'starter-lucky-coin']);
+const oldStarterNames = new Set(['Iron Edge', 'Trailblazer Hood', 'Ironbound Vest', 'Lucky Coin']);
+let inventory = (Array.isArray(saved.inventory) ? saved.inventory : []).filter(item => !oldStarterIds.has(item.id) && !oldStarterNames.has(item.name)).map((item, index) => ({
   ...item,
   id: item.id || `drop-${index}-${String(item.name).replace(/\W/g, '').toLowerCase()}`,
   slot: item.slot || (item.type === 'weapon' ? 'weapon' : item.type === 'charm' ? 'charm' : 'armor'),
   stat: item.stat ?? item.attack ?? 1,
   statLabel: item.statLabel || `+${item.attack || item.stat || 1} ${item.type === 'weapon' ? 'ATK' : item.type === 'charm' ? 'LUCK' : 'DEF'}`,
 }));
-starterGear.forEach(item => { if (!inventory.some(owned => owned.id === item.id)) inventory.push(item); });
-let loadout = saved.loadout || { weapon: 'starter-iron-edge', headgear: 'starter-hood', armor: 'starter-vest', charm: 'starter-lucky-coin' };
+let loadout = { weapon: null, headgear: null, armor: null, charm: null, ...(saved.loadout || {}) };
 if (!saved.loadout && saved.weapon) {
-  let legacyWeapon = inventory.find(item => item.name === saved.weapon.name && item.type === 'weapon');
-  if (!legacyWeapon) {
+  let legacyWeapon = oldStarterNames.has(saved.weapon.name) ? null : inventory.find(item => item.name === saved.weapon.name && item.type === 'weapon');
+  if (!legacyWeapon && !oldStarterNames.has(saved.weapon.name)) {
     legacyWeapon = { ...saved.weapon, id: 'legacy-equipped-weapon', slot: 'weapon', stat: saved.weapon.attack || 12, statLabel: saved.weapon.statLabel || `+${saved.weapon.attack || 12} ATK` };
     inventory.push(legacyWeapon);
   }
-  loadout = { ...loadout, weapon: legacyWeapon.id };
+  if (legacyWeapon) loadout.weapon = legacyWeapon.id;
 }
-for (const item of starterGear) {
-  if (!inventory.some(owned => owned.id === loadout[item.slot] && owned.slot === item.slot)) loadout[item.slot] = item.id;
+for (const slot of ['weapon', 'headgear', 'armor', 'charm']) {
+  const owned = inventory.find(item => item.id === loadout[slot] && item.slot === slot);
+  loadout[slot] = owned ? owned.id : null;
 }
-let weapon = inventory.find(item => item.id === loadout.weapon) || starterGear[0];
+const emptyGear = {
+  weapon: { name: 'Bare hands', icon: '👊', attack: 0, stat: 0, rarity: 'UNEQUIPPED' },
+  headgear: { name: 'No headgear', icon: '—', stat: 0, rarity: 'UNEQUIPPED' },
+  armor: { name: 'No armor', icon: '—', stat: 0, rarity: 'UNEQUIPPED' },
+  charm: { name: 'No charm', icon: '—', stat: 0, rarity: 'UNEQUIPPED' },
+};
+let weapon = emptyGear.weapon;
 let run = { active: false, wave: 1, enemyHp: 52, enemyMaxHp: 52, hp: 100, coins: 0, cleared: 0 };
 let toastTimer;
 let currentGameMode = null;
-let pendingGameMode = null;
 
 function save() {
   localStorage.setItem('dice-kombat-save', JSON.stringify({ diceCoins, dieLevel, bestWave, inventory, loadout }));
@@ -53,7 +54,7 @@ function updateCoins() {
   save();
 }
 function setGameMessage(message) {
-  document.getElementById('game3d-message').textContent = message;
+  document.getElementById('game2d-message').textContent = message;
 }
 function gameLoadout() {
   return {
@@ -63,92 +64,73 @@ function gameLoadout() {
     charm: equippedItem('charm'),
   };
 }
-function launchGame3D(mode, reset = false) {
+function launchGame2D(mode, reset = false) {
   currentGameMode = mode;
   if (mode === 'endless' && (reset || !run.active)) resetRun();
-  const overlay = document.getElementById('game3d-overlay');
+  const overlay = document.getElementById('game2d-overlay');
   overlay.classList.remove('hidden');
-  document.body.classList.add('game3d-open');
-  document.getElementById('game3d-title').textContent = mode === 'endless' ? 'ENDLESS SURVIVAL' : 'ASHEN PEAKS';
-  document.getElementById('game3d-kicker').textContent = mode === 'endless' ? 'SURVIVE THE NEVERENDING GAUNTLET' : 'CHAPTER 03 · ASHEN PASS';
-  document.getElementById('game3d-weapon-icon').textContent = weapon.icon;
-  document.getElementById('game3d-weapon-name').textContent = weapon.name;
-  document.getElementById('game3d-restart').classList.add('hidden');
-  document.getElementById('game3d-restart').textContent = mode === 'endless' ? 'START A NEW RUN' : 'TRY AGAIN';
-  document.getElementById('game3d-wave').classList.toggle('hidden', mode !== 'endless');
-  setGameMessage('Loading the frontier…');
-  const start = () => {
-    if (!window.DiceKombat3D || currentGameMode !== mode) return;
-    const headgear = equippedItem('headgear');
-    const armor = equippedItem('armor');
-    const options = {
-      mode,
-      wave: mode === 'endless' ? run.wave : 1,
-      playerHp: mode === 'endless' ? run.hp : 100,
-      coins: mode === 'endless' ? run.coins : 0,
-      cleared: mode === 'endless' ? run.cleared : 0,
-      enemyHp: mode === 'endless' ? run.enemyHp : undefined,
-      enemyMaxHp: mode === 'endless' ? run.enemyMaxHp : undefined,
-      attack: 16 + weapon.attack + dieLevel * 3,
-      defense: headgear.stat + armor.stat,
-      loadout: gameLoadout(),
-    };
-    window.DiceKombat3D.start(options);
-    window.setTimeout(() => window.DiceKombat3D?.resize?.(), 40);
+  document.body.classList.add('game2d-open');
+  document.getElementById('game2d-title').textContent = mode === 'endless' ? 'ENDLESS SURVIVAL' : 'ASHEN PEAKS';
+  document.getElementById('game2d-kicker').textContent = mode === 'endless' ? 'SURVIVE THE NEVERENDING GAUNTLET' : 'CHAPTER 03 · ASHEN PASS';
+  document.getElementById('game2d-weapon-icon').textContent = weapon.icon;
+  document.getElementById('game2d-weapon-name').textContent = weapon.name;
+  document.getElementById('game2d-restart').classList.add('hidden');
+  document.getElementById('game2d-restart').textContent = mode === 'endless' ? 'START A NEW RUN' : 'TRY AGAIN';
+  document.getElementById('game2d-wave').classList.toggle('hidden', mode !== 'endless');
+  setGameMessage('WASD to move · Space to attack');
+  const headgear = equippedItem('headgear') || emptyGear.headgear;
+  const armor = equippedItem('armor') || emptyGear.armor;
+  const options = {
+    mode,
+    wave: mode === 'endless' ? run.wave : 1,
+    playerHp: mode === 'endless' ? run.hp : 100,
+    coins: mode === 'endless' ? run.coins : 0,
+    cleared: mode === 'endless' ? run.cleared : 0,
+    enemyHp: mode === 'endless' ? run.enemyHp : undefined,
+    enemyMaxHp: mode === 'endless' ? run.enemyMaxHp : undefined,
+    attack: 16 + weapon.attack + dieLevel * 3,
+    defense: headgear.stat + armor.stat,
+    loadout: gameLoadout(),
   };
-  if (window.DiceKombat3D) start();
-  else {
-    pendingGameMode = { mode, start };
-    window.setTimeout(() => {
-      if (currentGameMode === mode && !window.DiceKombat3D) {
-        setGameMessage('The 3D scene did not load. Check your internet connection and refresh the page.');
-      }
-    }, 10000);
-  }
+  if (window.DiceKombat2D) window.DiceKombat2D.start(options);
+  else setGameMessage('The battle could not start. Refresh the page and try again.');
 }
-function closeGame3D() {
-  window.DiceKombat3D?.stop();
-  document.getElementById('game3d-overlay').classList.add('hidden');
-  document.body.classList.remove('game3d-open');
+function closeGame2D() {
+  window.DiceKombat2D?.stop();
+  document.getElementById('game2d-overlay').classList.add('hidden');
+  document.body.classList.remove('game2d-open');
   currentGameMode = null;
 }
-window.addEventListener('dice3d:ready', () => {
-  if (pendingGameMode) {
-    const pending = pendingGameMode;
-    pendingGameMode = null;
-    if (currentGameMode === pending.mode) pending.start();
-  }
-});
-window.addEventListener('dice3d:error', event => setGameMessage(event.detail?.message || 'The 3D arena could not start.'));
-window.addEventListener('dice3d:state', event => {
+window.addEventListener('dicebattle:error', event => setGameMessage(event.detail?.message || 'The battle could not start.'));
+window.addEventListener('dicebattle:state', event => {
   const state = event.detail;
-  document.getElementById('game3d-player-hp').textContent = `${state.hp} / ${state.maxHp}`;
-  document.getElementById('game3d-player-bar').style.width = `${state.hp / state.maxHp * 100}%`;
-  document.getElementById('game3d-enemy-name').textContent = state.enemyName;
-  document.getElementById('game3d-enemy-hp').textContent = `${state.enemyHp} / ${state.enemyMaxHp}`;
-  document.getElementById('game3d-enemy-bar').style.width = `${state.enemyHp / state.enemyMaxHp * 100}%`;
-  document.querySelector('#game3d-wave b').textContent = state.wave;
+  document.getElementById('game2d-player-hp').textContent = `${state.hp} / ${state.maxHp}`;
+  document.getElementById('game2d-player-bar').style.width = `${state.hp / state.maxHp * 100}%`;
+  document.getElementById('game2d-enemy-name').textContent = state.enemyName;
+  document.getElementById('game2d-enemy-hp').textContent = `${state.enemyHp} / ${state.enemyMaxHp}`;
+  document.getElementById('game2d-enemy-bar').style.width = `${state.enemyHp / state.enemyMaxHp * 100}%`;
+  document.querySelector('#game2d-wave b').textContent = state.wave;
   if (state.mode === 'endless') {
     Object.assign(run, { active: true, hp: state.hp, wave: state.wave, enemyHp: state.enemyHp, enemyMaxHp: state.enemyMaxHp, coins: state.coins, cleared: state.cleared });
     renderRun();
   }
 });
-window.addEventListener('dice3d:message', event => setGameMessage(event.detail?.text || ''));
-window.addEventListener('dice3d:wave', event => {
+window.addEventListener('dicebattle:message', event => setGameMessage(event.detail?.text || ''));
+window.addEventListener('dicebattle:wave', event => {
   const state = event.detail;
   Object.assign(run, { wave: state.wave, cleared: state.cleared, coins: state.coins });
   renderRun();
-  setGameMessage(`Wave cleared! +${state.reward} Dice Coins banked. Wave ${state.wave} is coming!`);
+  setGameMessage(`Wave cleared! +${state.reward} Dice Coins toward this run. Wave ${state.wave} is coming!`);
 });
-window.addEventListener('dice3d:victory', event => {
+window.addEventListener('dicebattle:victory', event => {
   const reward = 40 + Math.floor(Math.random() * 21);
   awardCoins(reward, `Adventure victory! +${reward} Dice Coins`);
   setGameMessage(`${event.detail?.enemy || 'Enemy'} defeated! You earned ${reward} Dice Coins.`);
-  const restart = document.getElementById('game3d-restart');
+  const restart = document.getElementById('game2d-restart');
   restart.textContent = 'PLAY AGAIN';
   restart.classList.remove('hidden');
 });
-window.addEventListener('dice3d:defeated', event => {
+window.addEventListener('dicebattle:defeated', event => {
   if (event.detail.mode === 'endless') {
     run.hp = 0;
     run.coins = event.detail.coins;
@@ -159,24 +141,24 @@ window.addEventListener('dice3d:defeated', event => {
   } else {
     setGameMessage('The Rover has fallen. Regroup and try the encounter again.');
   }
-  const restart = document.getElementById('game3d-restart');
+  const restart = document.getElementById('game2d-restart');
   restart.textContent = event.detail.mode === 'endless' ? 'START A NEW RUN' : 'TRY AGAIN';
   restart.classList.remove('hidden');
 });
-document.getElementById('game3d-exit').addEventListener('click', closeGame3D);
-document.getElementById('game3d-touch-attack').addEventListener('click', () => window.DiceKombat3D?.attack());
-document.getElementById('game3d-restart').addEventListener('click', () => {
+document.getElementById('game2d-exit').addEventListener('click', closeGame2D);
+document.getElementById('game2d-touch-attack').addEventListener('click', () => window.DiceKombat2D?.attack());
+document.getElementById('game2d-restart').addEventListener('click', () => {
   if (currentGameMode === 'endless') resetRun();
-  launchGame3D(currentGameMode || 'adventure');
+  launchGame2D(currentGameMode || 'adventure');
 });
 document.querySelectorAll('[data-game-key]').forEach(button => {
   const key = button.dataset.gameKey;
   button.addEventListener('pointerdown', event => {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
-    window.DiceKombat3D?.move(key, true);
+    window.DiceKombat2D?.move(key, true);
   });
-  const release = () => window.DiceKombat3D?.move(key, false);
+  const release = () => window.DiceKombat2D?.move(key, false);
   button.addEventListener('pointerup', release);
   button.addEventListener('pointercancel', release);
   button.addEventListener('lostpointercapture', release);
@@ -187,8 +169,8 @@ function goTo(page) {
   navItems.forEach(item => item.classList.toggle('active', item.dataset.tab === page));
   if (page === 'endless' && !run.active) resetRun();
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (page === 'adventure') launchGame3D('adventure', true);
-  if (page === 'endless') launchGame3D('endless');
+  if (page === 'adventure') launchGame2D('adventure', true);
+  if (page === 'endless') launchGame2D('endless');
 }
 navItems.forEach(item => item.addEventListener('click', () => goTo(item.dataset.tab)));
 document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => goTo(button.dataset.go)));
@@ -211,6 +193,7 @@ const rarityInfo = {
   transcendent: { label: 'TRANSCENDENT', multiplier: 13, color: 'transcendent' },
   primordial: { label: 'PRIMORDIAL', multiplier: 17, color: 'primordial' },
 };
+const collectionRarityRank = Object.fromEntries(['COMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHICAL', 'CELESTIAL', 'DIVINE', 'TRANSCENDENT', 'PRIMORDIAL'].map((rarity, rank) => [rarity, rank]));
 function getOdds(level = dieLevel) {
   const odds = {
     rare: Math.min(36, 28 + (level - 1) * .8),
@@ -247,27 +230,31 @@ function makeItem() {
   return { id: `drop-${Date.now()}-${Math.random().toString(36).slice(2,8)}`, name, icon, rarity: rarity.label, rarityKey: rarity.color, color: rarity.color, type, slot, attack: type === 'weapon' ? stat : 0, stat, statLabel, power: 100 + stat, generated: true };
 }
 function equippedItem(slot) {
-  return inventory.find(item => item.id === loadout[slot]) || starterGear.find(item => item.slot === slot);
+  return inventory.find(item => item.id === loadout[slot] && item.slot === slot) || null;
 }
 function updateGear() {
-  weapon = equippedItem('weapon');
-  const headgear = equippedItem('headgear');
-  const armor = equippedItem('armor');
-  const charm = equippedItem('charm');
+  weapon = equippedItem('weapon') || emptyGear.weapon;
+  const headgear = equippedItem('headgear') || emptyGear.headgear;
+  const armor = equippedItem('armor') || emptyGear.armor;
+  const charm = equippedItem('charm') || emptyGear.charm;
   for (const [slot, item] of [['weapon', weapon], ['headgear', headgear], ['armor', armor], ['charm', charm]]) {
     document.getElementById(`gear-${slot}-icon`).textContent = item.icon;
     document.getElementById(`gear-${slot}`).textContent = item.name;
-    document.getElementById(`gear-${slot}-detail`).textContent = `${item.rarity} · ${item.statLabel}`;
+    document.getElementById(`gear-${slot}-detail`).textContent = item.statLabel ? `${item.rarity} · ${item.statLabel}` : 'UNEQUIPPED';
   }
   const power = 100 + weapon.attack + headgear.stat + armor.stat + charm.stat;
-  document.getElementById('battle-weapon').textContent = `${weapon.icon} ${weapon.name}`;
+  document.getElementById('battle-weapon').textContent = weapon.id ? `${weapon.icon} ${weapon.name}` : '👊 Bare hands';
   document.getElementById('battle-power').textContent = `POWER ${power}`;
   document.getElementById('power-score').textContent = power;
   document.getElementById('stat-attack').textContent = 30 + weapon.attack;
   document.getElementById('stat-defense').textContent = 31 + headgear.stat + armor.stat;
   document.getElementById('stat-luck').textContent = `${12 + charm.stat}%`;
   document.getElementById('endless-weapon').textContent = `${weapon.icon} ${weapon.name}`;
-  document.getElementById('character-weapon-glyph').textContent = weapon.icon;
+  document.getElementById('character-weapon-glyph').textContent = weapon.id ? weapon.icon : '👊';
+  document.getElementById('character-weapon-art').style.display = weapon.id ? '' : 'none';
+  document.getElementById('character-headgear-art').style.display = headgear.id ? '' : 'none';
+  document.getElementById('character-charm-art').style.display = charm.id ? '' : 'none';
+  document.querySelector('.fighter-card').classList.toggle('rover-no-armor', !armor.id);
   renderCollection();
 }
 function equipItem(id) {
@@ -290,7 +277,10 @@ function renderCollection() {
   if (!grid) return;
   const selectedFilter = document.querySelector('.filter.active')?.dataset.filter || 'all';
   grid.innerHTML = '';
-  inventory.forEach(item => {
+  const sortedItems = inventory.map((item, index) => ({ item, index })).sort((a, b) =>
+    (collectionRarityRank[b.item.rarity] ?? -1) - (collectionRarityRank[a.item.rarity] ?? -1) || b.index - a.index
+  );
+  sortedItems.forEach(({ item }) => {
     const isEquipped = loadout[item.slot] === item.id;
     const card = document.createElement('article');
     card.className = `collection-item ${item.color || 'common'}`;
@@ -382,7 +372,7 @@ function awardCoins(amount, message) {
   renderOdds();
   showToast(message || `+${amount} Dice Coins`);
 }
-document.getElementById('battle-button').addEventListener('click', () => launchGame3D('adventure', true));
+document.getElementById('battle-button').addEventListener('click', () => launchGame2D('adventure', true));
 document.getElementById('quest-claim').addEventListener('click', event => {
   if (rollCount < 3) return;
   awardCoins(100, 'Daily quest complete! +100 Dice Coins');
@@ -435,11 +425,11 @@ function endRun() {
 }
 document.getElementById('endless-fight').addEventListener('click', event => {
   if (!run.active) resetRun();
-  launchGame3D('endless');
+  launchGame2D('endless');
 });
 document.getElementById('restart-endless').addEventListener('click', () => {
   resetRun();
-  launchGame3D('endless');
+  launchGame2D('endless');
 });
 
 document.querySelector('.avatar').addEventListener('click', () => showToast(`THE ROVER · LEVEL 08 · DICE LEVEL ${dieLevel}`));
