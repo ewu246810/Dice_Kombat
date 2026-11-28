@@ -156,6 +156,7 @@ class DiceKombat2DArena {
     this.wave += 1;
     emit('wave', { reward, wave: this.wave, cleared: this.cleared, coins: this.coins });
     this.spawnEnemy();
+    this.emitState();
   }
 
   frame(time) {

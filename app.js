@@ -180,10 +180,7 @@ function goTo(page) {
   if (!pages.some(p => p.dataset.page === page)) page = 'arena';
   pages.forEach(p => p.classList.toggle('active', p.dataset.page === page));
   navItems.forEach(item => item.classList.toggle('active', item.dataset.tab === page));
-  if (page === 'endless' && !run.active) resetRun();
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (page === 'adventure') launchGame2D('adventure', true);
-  if (page === 'endless') launchGame2D('endless');
 }
 navItems.forEach(item => item.addEventListener('click', () => goTo(item.dataset.tab)));
 document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => goTo(button.dataset.go)));
@@ -577,6 +574,7 @@ document.getElementById('restart-endless').addEventListener('click', () => {
   resetRun();
   launchGame2D('endless');
 });
+renderRun();
 
 document.querySelector('.avatar').addEventListener('click', () => showToast(`THE ROVER · LEVEL 08 · DICE LEVEL ${dieLevel}`));
 document.getElementById('account-login-btn').addEventListener('click', () => openAccountModal('login'));
