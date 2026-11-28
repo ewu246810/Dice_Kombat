@@ -12,6 +12,7 @@
 - Aim for an illustrated fantasy frontier mood: dramatic lighting, glowing edges, atmospheric gradients, depth, and restrained ornamental details.
 - Show the Rover as a visible, physical character illustration in the Armory. Keep the character stage prominent beside the equipment slots; use editable vector/CSS art before adding raster dependencies.
 - The dice altar is the visual centerpiece. Keep the die large and dimensional, with animated floating, orbit rings, rune accents, sparks, a spin while rolling, and a bright reveal when the reward lands.
+- When a roll finishes, replace the die in the altar with a large animated item showcase. Clearly show the item's art, name, rarity, slot/type, and stat with a glow that matches the rarity; keep the reveal prominent rather than as a card below the altar.
 - Use motion to make rewards and navigation feel responsive. Respect `prefers-reduced-motion` in CSS.
 - Use the condensed display face for bold game headings and the sans serif body face for interface text. Keep small labels uppercase and letter spaced.
 - Keep the layout responsive: desktop can use multiple columns; on narrow screens, stack cards and preserve comfortable touch targets and a readable bottom navigation.
@@ -28,7 +29,7 @@
 - Adventure and Endless open a full-screen 2D action arena. The Rover uses the player's currently equipped weapon, headgear, armor, and charm; drops remain unequipped until selected in Collection. WASD or arrow keys move, Space attacks, and touch controls support phones. Weapon types get distinct melee, projectile, and spell effects. Adventure ends with a win or defeat; Endless advances through waves until the Rover falls, then banks the run's coins and offers a restart.
 - `game2d.js` draws the arena, Rover, enemies, and weapon effects on a Canvas 2D surface and owns combat, keyboard input, and touch input. Keep this battle self-contained in vanilla JavaScript without an external 3D library.
 - The daily roll quest also pays Dice Coins. Keep currency labels and rewards consistent across the interface.
-- The collection filters by item type. Keep these interactions client side and self contained unless the project later adds a backend.
+- The collection filters by item type in the browser. Django accounts use server-side sessions and a per-user progress record for Dice Coins, die level, best wave, inventory, and loadout. Guest progress stays local; account progress is loaded on login and synced after changes. Creating an account carries the current guest save into that account.
 - Sort Collection items by rarity from highest to lowest, keeping newly added items first within the same rarity. Filters should preserve this order.
 - Use HTML, CSS, and vanilla JavaScript for the current prototype; avoid adding dependencies for simple interface behavior.
 
@@ -38,4 +39,5 @@
 - `styles.css` contains the visual system, responsive layout, and animation effects.
 - `app.js` contains tab navigation, procedural loot, the local progression save, shop upgrades, and prototype combat state/interactions.
 - `game2d.js` contains the Canvas 2D Adventure and Endless gameplay.
+- `manage.py`, `dicekombat_site/`, and `progress/` contain the Django account, session, and progress-save server. Run database migrations before starting the server.
 - Keep future design changes consistent with these decisions and update this file when the product direction or interaction model changes.

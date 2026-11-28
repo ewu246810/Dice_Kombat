@@ -38,9 +38,22 @@ let weapon = emptyGear.weapon;
 let run = { active: false, wave: 1, enemyHp: 52, enemyMaxHp: 52, hp: 100, coins: 0, cleared: 0 };
 let toastTimer;
 let currentGameMode = null;
+let accountUser = null;
+let csrfToken = '';
+let remoteSaveTimer;
+let applyingAccountProgress = false;
+let accountSaveWarningShown = false;
 
 function save() {
-  localStorage.setItem('dice-kombat-save', JSON.stringify({ diceCoins, dieLevel, bestWave, inventory, loadout }));
+  const progress = getCurrentProgress();
+  localStorage.setItem('dice-kombat-save', JSON.stringify(progress));
+  if (accountUser && !applyingAccountProgress) {
+    clearTimeout(remoteSaveTimer);
+    remoteSaveTimer = setTimeout(() => saveAccountProgress(progress), 500);
+  }
+}
+function getCurrentProgress() {
+  return { diceCoins, dieLevel, bestWave, inventory, loadout };
 }
 function showToast(message) {
   toast.textContent = message;
@@ -257,6 +270,117 @@ function updateGear() {
   document.querySelector('.fighter-card').classList.toggle('rover-no-armor', !armor.id);
   renderCollection();
 }
+function applyAccountProgress(data) {
+  applyingAccountProgress = true;
+  diceCoins = Number.isFinite(data.diceCoins) ? data.diceCoins : 250;
+  dieLevel = Number.isFinite(data.dieLevel) ? data.dieLevel : 1;
+  bestWave = Number.isFinite(data.bestWave) ? data.bestWave : 0;
+  inventory = (Array.isArray(data.inventory) ? data.inventory : []).filter(item => item && !oldStarterIds.has(item.id) && !oldStarterNames.has(item.name)).map((item, index) => ({
+    ...item,
+    id: item.id || `drop-${index}-${String(item.name || 'gear').replace(/\W/g, '').toLowerCase()}`,
+    slot: item.slot || (item.type === 'weapon' ? 'weapon' : item.type === 'charm' ? 'charm' : 'armor'),
+    stat: item.stat ?? item.attack ?? 1,
+    statLabel: item.statLabel || `+${item.attack || item.stat || 1} ${item.type === 'weapon' ? 'ATK' : item.type === 'charm' ? 'LUCK' : 'DEF'}`,
+  }));
+  loadout = { weapon: null, headgear: null, armor: null, charm: null, ...(data.loadout || {}) };
+  for (const slot of ['weapon', 'headgear', 'armor', 'charm']) {
+    const owned = inventory.find(item => item.id === loadout[slot] && item.slot === slot);
+    loadout[slot] = owned ? owned.id : null;
+  }
+  updateCoins();
+  renderOdds();
+  document.getElementById('best-wave').textContent = bestWave ? `WAVE ${bestWave}` : '—';
+  updateGear();
+  applyingAccountProgress = false;
+  save();
+}
+
+async function accountRequest(url, options = {}) {
+  const headers = { Accept: 'application/json', ...(options.headers || {}) };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    if (csrfToken) headers['X-CSRFToken'] = csrfToken;
+  }
+  const response = await fetch(url, { credentials: 'same-origin', ...options, headers });
+  const data = await response.json().catch(() => null);
+  if (!data) throw new Error('The account server is not responding. Run Dice Kombat with the Django server to use accounts.');
+  if (data.csrfToken) csrfToken = data.csrfToken;
+  if (!response.ok) throw new Error(data.error || 'That request could not be completed.');
+  return data;
+}
+
+async function saveAccountProgress(progress = getCurrentProgress()) {
+  if (!accountUser) return false;
+  try {
+    await accountRequest('/api/progress/', { method: 'PUT', body: JSON.stringify(progress) });
+    accountSaveWarningShown = false;
+    document.getElementById('account-user').classList.remove('save-error');
+    document.getElementById('account-user').title = 'Progress saved to your account';
+    return true;
+  } catch (error) {
+    document.getElementById('account-user').classList.add('save-error');
+    document.getElementById('account-user').title = 'Could not sync progress. Check your connection.';
+    if (!accountSaveWarningShown) {
+      showToast('Your progress is saved on this device. Account sync will retry when connected.');
+      accountSaveWarningShown = true;
+    }
+    return false;
+  }
+}
+
+function updateAccountHeader() {
+  const signedIn = Boolean(accountUser);
+  document.getElementById('account-login-btn').classList.toggle('hidden', signedIn);
+  document.getElementById('account-signup-btn').classList.toggle('hidden', signedIn);
+  document.getElementById('account-user').classList.toggle('hidden', !signedIn);
+  document.getElementById('account-logout-btn').classList.toggle('hidden', !signedIn);
+  document.getElementById('account-user').textContent = signedIn ? `◉ ${accountUser.username}` : '';
+  if (signedIn) document.getElementById('account-user').title = 'Progress saved to your account';
+}
+
+function setAccountMode(mode) {
+  const signingUp = mode === 'signup';
+  document.getElementById('account-modal-title').textContent = signingUp ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK';
+  document.getElementById('account-modal-copy').textContent = signingUp ? 'Create an account to keep your Dice Kombat progress.' : 'Log in to load your saved gear and Dice Coins.';
+  document.getElementById('account-submit').textContent = signingUp ? 'CREATE ACCOUNT' : 'LOG IN';
+  document.getElementById('account-confirm-group').classList.toggle('hidden', !signingUp);
+  document.getElementById('account-confirm-password').required = signingUp;
+  document.getElementById('account-password').autocomplete = signingUp ? 'new-password' : 'current-password';
+  document.querySelectorAll('[data-auth-mode]').forEach(button => button.classList.toggle('active', button.dataset.authMode === mode));
+  document.getElementById('account-feedback').textContent = '';
+}
+
+function openAccountModal(mode) {
+  setAccountMode(mode);
+  document.getElementById('account-modal').classList.remove('hidden');
+  document.getElementById('account-username').focus();
+}
+
+async function loadAccountProgress({ keepLocalIfNew = false } = {}) {
+  const result = await accountRequest('/api/progress/');
+  if (result.progress) {
+    applyAccountProgress(result.progress);
+  } else if (keepLocalIfNew) {
+    await saveAccountProgress(getCurrentProgress());
+  } else {
+    applyAccountProgress({ diceCoins: 250, dieLevel: 1, bestWave: 0, inventory: [], loadout: {} });
+    await saveAccountProgress(getCurrentProgress());
+  }
+}
+
+async function checkSignedInAccount() {
+  try {
+    const status = await accountRequest('/api/auth/status/');
+    if (!status.authenticated) return;
+    accountUser = status.user;
+    updateAccountHeader();
+    await loadAccountProgress();
+  } catch (error) {
+    // The static preview can still be played locally; accounts need Django.
+    document.getElementById('account-feedback').textContent = error.message;
+  }
+}
+
 function equipItem(id) {
   const item = inventory.find(owned => owned.id === id);
   if (!item) return;
@@ -343,8 +467,11 @@ document.getElementById('roll-button').addEventListener('click', () => {
   button.disabled = true;
   die.classList.add('rolling');
   altar.classList.add('is-rolling');
+  altar.classList.remove('has-reward');
+  altar.style.removeProperty('--reward-glow');
+  document.getElementById('roll-showcase').classList.add('hidden');
+  document.getElementById('die-face').textContent = '⚄';
   caption.textContent = 'THE FATES ARE TURNING…';
-  document.getElementById('roll-result').classList.add('hidden');
   const result = makeItem();
   setTimeout(() => {
     die.classList.remove('rolling');
@@ -352,11 +479,17 @@ document.getElementById('roll-button').addEventListener('click', () => {
     altar.classList.remove('reveal');
     void altar.offsetWidth;
     altar.classList.add('reveal');
-    document.getElementById('die-face').textContent = ['⚀','⚁','⚂','⚃','⚄','⚅'][Math.floor(Math.random()*6)];
-    caption.textContent = `${result.rarity} ${result.type.toUpperCase()} DROP!`;
-    const card = document.getElementById('roll-result');
-    card.className = `result-card ${result.color}-result`;
-    card.innerHTML = `<span class="result-art">${result.icon}</span><div><small>${result.rarity} · ${result.type.toUpperCase()} DROP</small><b>${result.name}</b><p>Added to your collection. Equip it from the Collection when you're ready.</p></div><span class="result-stat">${result.statLabel}</span>`;
+    const rewardGlow = { common: '#b1bdce', rare: '#70cfff', epic: '#c78aff', legendary: '#ffd265', mythical: '#f18bd7', celestial: '#aaa4ff', divine: '#fff0a0', transcendent: '#71f5e4', primordial: '#ff9c7c' }[result.color] || '#ffd265';
+    altar.style.setProperty('--reward-glow', rewardGlow);
+    altar.classList.add('has-reward');
+    document.getElementById('roll-item-icon').textContent = result.icon;
+    document.getElementById('roll-item-rarity').textContent = `${result.rarity} DROP`;
+    document.getElementById('roll-item-name').textContent = result.name;
+    document.getElementById('roll-item-type').textContent = `${result.slot.toUpperCase()} · ${result.type.toUpperCase()}`;
+    document.getElementById('roll-item-stat').textContent = result.statLabel;
+    document.getElementById('roll-showcase').classList.remove('hidden');
+    caption.textContent = 'YOUR NEW GEAR IS READY';
+    button.innerHTML = '<span>🎲</span> ROLL AGAIN';
     addToCollection(result);
     rollCount++;
     document.getElementById('quest-label').innerHTML = `${Math.min(rollCount,3)} / 3 <span>·</span> Reward: <b>100 ◈</b>`;
@@ -433,7 +566,65 @@ document.getElementById('restart-endless').addEventListener('click', () => {
 });
 
 document.querySelector('.avatar').addEventListener('click', () => showToast(`THE ROVER · LEVEL 08 · DICE LEVEL ${dieLevel}`));
+document.getElementById('account-login-btn').addEventListener('click', () => openAccountModal('login'));
+document.getElementById('account-signup-btn').addEventListener('click', () => openAccountModal('signup'));
+document.getElementById('account-modal-close').addEventListener('click', () => document.getElementById('account-modal').classList.add('hidden'));
+document.getElementById('account-modal').addEventListener('click', event => {
+  if (event.target.id === 'account-modal') event.currentTarget.classList.add('hidden');
+});
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') document.getElementById('account-modal').classList.add('hidden');
+});
+document.querySelectorAll('[data-auth-mode]').forEach(button => button.addEventListener('click', () => setAccountMode(button.dataset.authMode)));
+document.getElementById('account-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const mode = document.querySelector('[data-auth-mode].active')?.dataset.authMode || 'login';
+  const feedback = document.getElementById('account-feedback');
+  const submit = document.getElementById('account-submit');
+  const username = document.getElementById('account-username').value.trim();
+  const password = document.getElementById('account-password').value;
+  const confirmPassword = document.getElementById('account-confirm-password').value;
+  if (mode === 'signup' && password !== confirmPassword) {
+    feedback.textContent = 'Those passwords do not match.';
+    return;
+  }
+  const localProgress = getCurrentProgress();
+  submit.disabled = true;
+  feedback.textContent = mode === 'signup' ? 'Creating your account…' : 'Loading your saved game…';
+  try {
+    const result = await accountRequest(mode === 'signup' ? '/api/auth/signup/' : '/api/auth/login/', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, confirmPassword }),
+    });
+    accountUser = result.user;
+    updateAccountHeader();
+    if (mode === 'signup') await saveAccountProgress(localProgress);
+    else await loadAccountProgress();
+    document.getElementById('account-modal').classList.add('hidden');
+    document.getElementById('account-form').reset();
+    showToast(`Welcome, ${accountUser.username}! Your progress is saved.`);
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+document.getElementById('account-logout-btn').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const progressSaved = await saveAccountProgress(getCurrentProgress());
+    if (!progressSaved) throw new Error('Your latest progress did not sync. Check your connection and try again.');
+    await accountRequest('/api/auth/logout/', { method: 'POST', body: '{}' });
+    localStorage.removeItem('dice-kombat-save');
+    window.location.reload();
+  } catch (error) {
+    button.disabled = false;
+    showToast(error.message);
+  }
+});
 updateCoins();
 renderOdds();
 document.getElementById('best-wave').textContent = bestWave ? `WAVE ${bestWave}` : '—';
 updateGear();
+checkSignedInAccount();
