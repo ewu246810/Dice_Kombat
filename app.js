@@ -305,7 +305,20 @@ async function accountRequest(url, options = {}) {
   const data = await response.json().catch(() => null);
   if (!data) throw new Error('The account server is not responding. Run Dice Kombat with the Django server to use accounts.');
   if (data.csrfToken) csrfToken = data.csrfToken;
-  if (!response.ok) throw new Error(data.error || 'That request could not be completed.');
+  if (!response.ok) {
+    // Hosting platforms often return nested error objects for missing routes.
+    // Convert those to useful text instead of displaying "[object Object]".
+    const details = data.error ?? data.detail ?? data.message;
+    const message = typeof details === 'string'
+      ? details
+      : details && typeof details === 'object'
+        ? (details.message || details.detail || details.error_description || details.code || '')
+        : '';
+    if (response.status === 404 || response.status === 405) {
+      throw new Error('Account sign-in is not available on this hosted version yet. Run Dice Kombat with the Django server locally, or connect a Django backend to the website.');
+    }
+    throw new Error(message || 'That request could not be completed. Please try again.');
+  }
   return data;
 }
 
