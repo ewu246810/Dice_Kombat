@@ -10,6 +10,7 @@
 
 - Use a dark midnight blue base with layered slate panels, warm gold highlights, and orange firelight. Rarity colors are neutral for Common, blue for Rare, violet for Epic, and gold for Legendary.
 - Aim for an illustrated fantasy frontier mood: dramatic lighting, glowing edges, atmospheric gradients, depth, and restrained ornamental details.
+- Show the Rover as a visible, physical character illustration in the Armory. Keep the character stage prominent beside the equipment slots; use editable vector/CSS art before adding raster dependencies.
 - The dice altar is the visual centerpiece. Keep the die large and dimensional, with animated floating, orbit rings, rune accents, sparks, a spin while rolling, and a bright reveal when the reward lands.
 - Use motion to make rewards and navigation feel responsive. Respect `prefers-reduced-motion` in CSS.
 - Use the condensed display face for bold game headings and the sans serif body face for interface text. Keep small labels uppercase and letter spaced.
@@ -18,7 +19,7 @@
 ## Interaction decisions
 
 - Rolls procedurally generate weapons, armor, and charms from randomized names, icons, rarities, and stats. The large combination space and die-level stat scaling are intended to make drops feel effectively endless; keep rolls varied and add new word, icon, and gear pools when extending content.
-- Weapon drops equip immediately and update combat power. Armor and charm drops go into the collection.
+- All drops go into the collection unequipped. The player explicitly equips items from their Collection card; only then update the Armory slots and combat power. Never auto-equip a drop based on type or stats.
 - Dice Coins are the progression currency. Adventure wins and cleared waves in Endless award coins; upgrades in the Dice Forge spend them.
 - Die upgrades have increasing costs and improve rarity odds and item strength. Keep the displayed odds in sync with the actual roll distribution and ensure all odds sum to 100%.
 - Endless is an accessible survival mode linked from Home and Adventure, outside the main destination tabs. Each fight can damage the player; cleared waves accumulate coin rewards, which are banked when the run ends at zero health. Show the run summary and allow a restart.

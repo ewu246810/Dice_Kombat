@@ -77,3 +77,19 @@ body{background:radial-gradient(ellipse at 50% -18%,#39435f 0%,#171a2a 43%,#0a0d
 @keyframes enemy-breathe{50%{translate:0 -8px;filter:drop-shadow(0 10px 12px #080b17aa) drop-shadow(0 0 28px #e1806a77)}}
 @media(max-width:850px){.shop-layout{grid-template-columns:1fr 1fr}.run-status{grid-template-columns:1fr 1fr}.endless-enemy{top:43%}}
 @media(max-width:560px){.bottom-nav .nav-item{width:16.666%;padding:0 1px}.bottom-nav .nav-item small{font-size:6px;letter-spacing:.1px}.bottom-nav .nav-icon{font-size:18px}.roll-nav .nav-icon{font-size:21px}.forge-banner{padding:13px;gap:13px}.forge-sigil{width:55px;height:55px;font-size:29px;border-radius:14px}.forge-banner h2{font-size:21px}.forge-banner p{font-size:9px}.shop-layout{grid-template-columns:1fr;gap:9px}.upgrade-card,.odds-panel{padding:14px}.upgrade-visual{height:115px}.upgrade-die{width:65px;height:65px;font-size:38px}.odds-row{margin:11px 0}.endless-entry{align-items:flex-start;flex-direction:column}.endless-entry .primary-btn{width:100%}.endless-arena{height:260px}.arena-moon{right:9%;width:58px;height:58px}.endless-enemy{font-size:74px;top:43%}.enemy-name{top:66%;font-size:15px}.enemy-health{width:78%}.run-status{grid-template-columns:1fr 1fr;gap:6px}.run-stat{padding:9px}.run-stat>span{font-size:6px}.run-stat:nth-child(4)>b{font-size:11px}.back-link{font-size:7px;padding:8px}.page-title h1{font-size:28px}}
+
+/* Character loadout and deliberate gear selection */
+.fighter-card{background:radial-gradient(ellipse at 50% 40%,#ba8c5c27,transparent 45%),linear-gradient(180deg,#29364b,#42404a 62%,#665040)}
+.fighter-stage{position:absolute;inset:22px 0 44px;display:flex;justify-content:center;align-items:center;z-index:1;filter:drop-shadow(0 10px 12px #10162480)}
+.rover-character{width:min(78%,245px);height:100%;overflow:visible;animation:rover-idle 4s ease-in-out infinite;transform-origin:50% 90%}
+@keyframes rover-idle{0%,100%{transform:translateY(0) rotate(-.5deg)}50%{transform:translateY(-5px) rotate(.6deg)}}
+#character-weapon-glyph{filter:drop-shadow(0 1px 4px #131a2b);font-family:system-ui,sans-serif}
+.fighter-card:after{z-index:0}
+.collection-item{min-height:205px;padding-bottom:12px}
+.equip-item-button{position:relative;z-index:2;margin-top:auto;padding:6px 12px;border:1px solid #e6be6c88;border-radius:4px;background:#302e39;color:#f4ca6c;font:800 8px var(--body);letter-spacing:.8px;cursor:pointer;transition:.18s}
+.equip-item-button:hover{background:linear-gradient(180deg,#ffe18e,#e4a948);border-color:#ffe7ad;color:#2b2116;box-shadow:0 0 15px #f3c66255}
+.equip-item-button.equipped{border-color:#70c8a377;background:#243a3b;color:#8cdbb3;cursor:default}
+.collection-item>small{margin-bottom:8px;text-align:center;line-height:1.4}
+.gear-slot{min-height:61px}
+.gear-slot>div{min-width:0}.gear-slot b{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:560px){.collection-item{min-height:190px}.fighter-stage{inset:20px 0 42px}.rover-character{width:min(73%,215px)}.gear-slot b{max-width:240px}}

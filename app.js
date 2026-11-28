@@ -6,13 +6,38 @@ let diceCoins = Number.isFinite(saved.diceCoins) ? saved.diceCoins : 250;
 let dieLevel = Number.isFinite(saved.dieLevel) ? saved.dieLevel : 1;
 let bestWave = Number.isFinite(saved.bestWave) ? saved.bestWave : 0;
 let rollCount = 1;
-let inventory = Array.isArray(saved.inventory) ? saved.inventory : [];
-let weapon = saved.weapon || { name: 'Iron Edge', icon: '🗡️', rarity: 'COMMON', attack: 12, power: 112, type: 'weapon', color: 'common' };
+const starterGear = [
+  { id: 'starter-iron-edge', name: 'Iron Edge', icon: '🗡️', rarity: 'COMMON', type: 'weapon', slot: 'weapon', stat: 12, attack: 12, statLabel: '+12 ATK', color: 'common' },
+  { id: 'starter-hood', name: 'Trailblazer Hood', icon: '🪖', rarity: 'COMMON', type: 'armor', slot: 'headgear', stat: 8, statLabel: '+8 DEF', color: 'common' },
+  { id: 'starter-vest', name: 'Ironbound Vest', icon: '🦺', rarity: 'RARE', type: 'armor', slot: 'armor', stat: 18, statLabel: '+18 DEF', color: 'rare' },
+  { id: 'starter-lucky-coin', name: 'Lucky Coin', icon: '💍', rarity: 'COMMON', type: 'charm', slot: 'charm', stat: 5, statLabel: '+5 LUCK', color: 'common' },
+];
+let inventory = (Array.isArray(saved.inventory) ? saved.inventory : []).map((item, index) => ({
+  ...item,
+  id: item.id || `drop-${index}-${String(item.name).replace(/\W/g, '').toLowerCase()}`,
+  slot: item.slot || (item.type === 'weapon' ? 'weapon' : item.type === 'charm' ? 'charm' : 'armor'),
+  stat: item.stat ?? item.attack ?? 1,
+  statLabel: item.statLabel || `+${item.attack || item.stat || 1} ${item.type === 'weapon' ? 'ATK' : item.type === 'charm' ? 'LUCK' : 'DEF'}`,
+}));
+starterGear.forEach(item => { if (!inventory.some(owned => owned.id === item.id)) inventory.push(item); });
+let loadout = saved.loadout || { weapon: 'starter-iron-edge', headgear: 'starter-hood', armor: 'starter-vest', charm: 'starter-lucky-coin' };
+if (!saved.loadout && saved.weapon) {
+  let legacyWeapon = inventory.find(item => item.name === saved.weapon.name && item.type === 'weapon');
+  if (!legacyWeapon) {
+    legacyWeapon = { ...saved.weapon, id: 'legacy-equipped-weapon', slot: 'weapon', stat: saved.weapon.attack || 12, statLabel: saved.weapon.statLabel || `+${saved.weapon.attack || 12} ATK` };
+    inventory.push(legacyWeapon);
+  }
+  loadout = { ...loadout, weapon: legacyWeapon.id };
+}
+for (const item of starterGear) {
+  if (!inventory.some(owned => owned.id === loadout[item.slot] && owned.slot === item.slot)) loadout[item.slot] = item.id;
+}
+let weapon = inventory.find(item => item.id === loadout.weapon) || starterGear[0];
 let run = { active: false, wave: 1, enemyHp: 52, enemyMaxHp: 52, hp: 100, coins: 0, cleared: 0 };
 let toastTimer;
 
 function save() {
-  localStorage.setItem('dice-kombat-save', JSON.stringify({ diceCoins, dieLevel, bestWave, inventory, weapon }));
+  localStorage.setItem('dice-kombat-save', JSON.stringify({ diceCoins, dieLevel, bestWave, inventory, loadout }));
 }
 function showToast(message) {
   toast.textContent = message;
@@ -66,38 +91,69 @@ function makeItem() {
   const rarity = rollRarity();
   const types = ['weapon','weapon','weapon','armor','charm'];
   const type = types[Math.floor(Math.random() * types.length)];
+  const slot = type === 'armor' ? (Math.random() < .5 ? 'headgear' : 'armor') : type;
   const info = typeInfo[type];
   const icon = info.icons[Math.floor(Math.random() * info.icons.length)];
   const name = `${wordA[Math.floor(Math.random() * wordA.length)]} ${wordB[Math.floor(Math.random() * wordB.length)]} ${info.names[Math.floor(Math.random() * info.names.length)]}`;
   const stat = Math.max(1, Math.round((info.base + Math.random() * 9) * rarity.multiplier * (1 + (dieLevel - 1) * .13)));
   const statLabel = `+${stat} ${info.stat}`;
-  return { name, icon, rarity: rarity.label, rarityKey: rarity.color, color: rarity.color, type, attack: type === 'weapon' ? stat : 0, stat, statLabel, power: 100 + stat, generated: true };
+  return { id: `drop-${Date.now()}-${Math.random().toString(36).slice(2,8)}`, name, icon, rarity: rarity.label, rarityKey: rarity.color, color: rarity.color, type, slot, attack: type === 'weapon' ? stat : 0, stat, statLabel, power: 100 + stat, generated: true };
 }
-function updateGear(item) {
-  weapon = { ...item, power: 100 + item.attack };
-  document.getElementById('gear-weapon').textContent = item.name;
-  document.getElementById('gear-rarity').textContent = `${item.rarity} · ${item.statLabel || `+${item.attack} ATK`}`;
-  document.getElementById('battle-weapon').textContent = `${item.icon} ${item.name}`;
-  document.getElementById('battle-power').textContent = `POWER ${weapon.power}`;
-  document.getElementById('power-score').textContent = weapon.power;
-  document.getElementById('stat-attack').textContent = 30 + item.attack;
-  document.getElementById('endless-weapon').textContent = `${item.icon} ${item.name}`;
+function equippedItem(slot) {
+  return inventory.find(item => item.id === loadout[slot]) || starterGear.find(item => item.slot === slot);
+}
+function updateGear() {
+  weapon = equippedItem('weapon');
+  const headgear = equippedItem('headgear');
+  const armor = equippedItem('armor');
+  const charm = equippedItem('charm');
+  for (const [slot, item] of [['weapon', weapon], ['headgear', headgear], ['armor', armor], ['charm', charm]]) {
+    document.getElementById(`gear-${slot}-icon`).textContent = item.icon;
+    document.getElementById(`gear-${slot}`).textContent = item.name;
+    document.getElementById(`gear-${slot}-detail`).textContent = `${item.rarity} · ${item.statLabel}`;
+  }
+  const power = 100 + weapon.attack + headgear.stat + armor.stat + charm.stat;
+  document.getElementById('battle-weapon').textContent = `${weapon.icon} ${weapon.name}`;
+  document.getElementById('battle-power').textContent = `POWER ${power}`;
+  document.getElementById('power-score').textContent = power;
+  document.getElementById('stat-attack').textContent = 30 + weapon.attack;
+  document.getElementById('stat-defense').textContent = 31 + headgear.stat + armor.stat;
+  document.getElementById('stat-luck').textContent = `${12 + charm.stat}%`;
+  document.getElementById('endless-weapon').textContent = `${weapon.icon} ${weapon.name}`;
+  document.getElementById('character-weapon-glyph').textContent = weapon.icon;
+  renderCollection();
+}
+function equipItem(id) {
+  const item = inventory.find(owned => owned.id === id);
+  if (!item) return;
+  loadout[item.slot] = item.id;
+  updateGear();
+  save();
+  showToast(`${item.name} equipped!`);
 }
 function addToCollection(item, persist = true) {
-  const grid = document.getElementById('collection-grid');
-  const card = document.createElement('div');
-  card.className = `collection-item ${item.color}`;
-  card.dataset.type = item.type;
-  card.innerHTML = `<span class="item-art">${item.icon}</span><span class="item-rarity">${item.rarity}</span><b>${item.name}</b><small>${item.type.toUpperCase()} · ${item.statLabel}</small>${item.type === 'weapon' ? '<span class="equipped-tag">EQUIPPED</span>' : ''}`;
-  grid.prepend(card);
-  const count = grid.querySelectorAll('.collection-item').length;
-  document.getElementById('collection-count').textContent = count;
-  document.getElementById('all-count').textContent = count;
-  card.style.display = document.querySelector('.filter.active').dataset.filter === 'all' || document.querySelector('.filter.active').dataset.filter === item.type ? 'flex' : 'none';
   if (persist) {
     inventory.push(item);
     save();
   }
+  renderCollection();
+}
+function renderCollection() {
+  const grid = document.getElementById('collection-grid');
+  if (!grid) return;
+  const selectedFilter = document.querySelector('.filter.active')?.dataset.filter || 'all';
+  grid.innerHTML = '';
+  inventory.forEach(item => {
+    const isEquipped = loadout[item.slot] === item.id;
+    const card = document.createElement('article');
+    card.className = `collection-item ${item.color || 'common'}`;
+    card.dataset.type = item.type;
+    card.innerHTML = `<span class="item-art">${item.icon}</span><span class="item-rarity">${item.rarity}</span><b>${item.name}</b><small>${item.slot.toUpperCase()} · ${item.statLabel}</small><button class="equip-item-button ${isEquipped ? 'equipped' : ''}" data-equip="${item.id}" ${isEquipped ? 'disabled' : ''}>${isEquipped ? 'EQUIPPED' : 'EQUIP'}</button>`;
+    if (selectedFilter !== 'all' && item.type !== selectedFilter) card.style.display = 'none';
+    grid.appendChild(card);
+  });
+  document.getElementById('collection-count').textContent = inventory.length;
+  document.getElementById('all-count').textContent = inventory.length;
 }
 
 function renderOdds() {
@@ -161,8 +217,7 @@ document.getElementById('roll-button').addEventListener('click', () => {
     caption.textContent = `${result.rarity} ${result.type.toUpperCase()} DROP!`;
     const card = document.getElementById('roll-result');
     card.className = `result-card ${result.color}-result`;
-    card.innerHTML = `<span class="result-art">${result.icon}</span><div><small>${result.rarity} · ${result.type.toUpperCase()} DROP</small><b>${result.name}</b><p>Procedurally forged at dice level ${dieLevel}. Added to your collection.</p></div><span class="result-stat">${result.statLabel}</span>`;
-    if (result.type === 'weapon') updateGear(result);
+    card.innerHTML = `<span class="result-art">${result.icon}</span><div><small>${result.rarity} · ${result.type.toUpperCase()} DROP</small><b>${result.name}</b><p>Added to your collection. Equip it from the Collection when you're ready.</p></div><span class="result-stat">${result.statLabel}</span>`;
     addToCollection(result);
     rollCount++;
     document.getElementById('quest-label').innerHTML = `${Math.min(rollCount,3)} / 3 <span>·</span> Reward: <b>100 ◈</b>`;
@@ -211,6 +266,10 @@ document.querySelectorAll('.filter').forEach(filter => filter.addEventListener('
     item.style.display = filter.dataset.filter === 'all' || item.dataset.type === filter.dataset.filter ? 'flex' : 'none';
   });
 }));
+document.getElementById('collection-grid').addEventListener('click', event => {
+  const button = event.target.closest('[data-equip]');
+  if (button && !button.disabled) equipItem(button.dataset.equip);
+});
 
 const enemyNames = ['ASHEN WARG','CINDER OGRE','FROST WRAITH','IRON TROLL','VOID STALKER','EMBER WYRM'];
 const enemyIcons = ['🐺','👹','👻','🧌','👾','🐲'];
@@ -279,5 +338,4 @@ document.querySelector('.avatar').addEventListener('click', () => showToast(`THE
 updateCoins();
 renderOdds();
 document.getElementById('best-wave').textContent = bestWave ? `WAVE ${bestWave}` : '—';
-inventory.forEach(item => addToCollection(item, false));
-if (saved.weapon) updateGear(weapon);
+updateGear();
